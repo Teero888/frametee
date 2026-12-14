@@ -286,6 +286,19 @@ static void snap_laser(dd_netobj_ddnet_laser *l, ddnet_vec2_t to, ddnet_vec2_t f
 }
 #endif
 
+#if !DD_UNIQUE
+// Version 12 of the game info, newer than the demo library's.
+typedef struct {
+  dd_netobj_game_info_ex base;
+  int m_MinTeamSize;
+  int m_MaxTeamSize;
+  int m_NumDDRaceTeams;
+} demo_game_info_ex_v12;
+#define DD_DEMO_GAMEINFOFLAG2_OLD_LASER (1 << 11)
+// NUM_DDRACE_TEAMS: DDNet counts the super team too.
+#define DD_DEMO_NUM_DDRACE_TEAMS (DDNET_NUM_TEAMS + 1)
+#endif
+
 #if DD_UNIQUE
 // Where a flag is in CNetObj_GameData: standing, or not there.
 enum { DD_DEMO_FLAG_MISSING = -3, DD_DEMO_FLAG_ATSTAND = -2 };
@@ -474,8 +487,8 @@ static void snap_world(dd_snapshot_builder *sb, ft_game *game, int world_index, 
     game_info->m_WarmupTimer = -(view_character->start_time + tick_delta);
     game_info->m_GameStateFlags = DD_GAMESTATEFLAG_RACETIME;
   }
-  dd_netobj_game_info_ex *game_info_ex = include_static ? dd_demo_add_item(sb, DD_NETOBJTYPE_GAMEINFOEX, 0, sizeof(dd_netobj_game_info_ex)) : NULL;
 #if DD_UNIQUE
+  dd_netobj_game_info_ex *game_info_ex = include_static ? dd_demo_add_item(sb, DD_NETOBJTYPE_GAMEINFOEX, 0, sizeof(*game_info_ex)) : NULL;
   // IGameController::Snap of Unique Race, of its GAMEINFO_CURVERSION
   if (game_info_ex) {
     const ddnet_config_t *config = view_space ? &view_space->config : NULL;
@@ -499,8 +512,10 @@ static void snap_world(dd_snapshot_builder *sb, ft_game *game, int world_index, 
   }
   if (include_static && view_space) snap_flags(sb, view_space, view_character);
 #else
-  if (game_info_ex) {
-    game_info_ex->m_Version = 10;
+  demo_game_info_ex_v12 *game_info_v12 = include_static ? dd_demo_add_item(sb, DD_NETOBJTYPE_GAMEINFOEX, 0, sizeof(*game_info_v12)) : NULL;
+  if (game_info_v12) {
+    dd_netobj_game_info_ex *game_info_ex = &game_info_v12->base;
+    game_info_ex->m_Version = 12;
     game_info_ex->m_Flags = DD_GAMEINFOFLAG_TIMESCORE | DD_GAMEINFOFLAG_GAMETYPE_RACE | DD_GAMEINFOFLAG_GAMETYPE_DDRACE |
                             DD_GAMEINFOFLAG_GAMETYPE_DDNET | DD_GAMEINFOFLAG_UNLIMITED_AMMO | DD_GAMEINFOFLAG_RACE_RECORD_MESSAGE |
                             DD_GAMEINFOFLAG_ALLOW_EYE_WHEEL | DD_GAMEINFOFLAG_ALLOW_HOOK_COLL | DD_GAMEINFOFLAG_ALLOW_ZOOM |
@@ -508,6 +523,9 @@ static void snap_world(dd_snapshot_builder *sb, ft_game *game, int world_index, 
                             DD_GAMEINFOFLAG_PREDICT_DDRACE_TILES | DD_GAMEINFOFLAG_ENTITIES_DDNET | DD_GAMEINFOFLAG_ENTITIES_DDRACE |
                             DD_GAMEINFOFLAG_ENTITIES_RACE | DD_GAMEINFOFLAG_RACE;
     game_info_ex->m_Flags2 = DD_GAMEINFOFLAG2_HUD_DDRACE;
+    if (cur->config.sv_old_laser) game_info_ex->m_Flags2 |= DD_DEMO_GAMEINFOFLAG2_OLD_LASER;
+    game_info_v12->m_MaxTeamSize = cur->config.sv_max_team_size;
+    game_info_v12->m_NumDDRaceTeams = DD_DEMO_NUM_DDRACE_TEAMS;
   }
 #endif
 
@@ -1014,29 +1032,6 @@ static bool write_sv_teamsstate(dd_demo_writer *writer, const int *teams, int co
   return size >= 0 && demo_w_write_msg(writer, buffer, size);
 }
 
-// Clients take the team numbers below 64 only, unless a newer game info than the demo has says
-// otherwise. As CGameTeams::UpdateLegacyTeamMap does for them, a team numbered above gets a number that
-// no team uses, which keeps who is in a team with whom (though not the number it shows).
-static void legacy_team_numbers(int teams[DDNET_MAX_CLIENTS]) {
-  bool occupied[DDNET_NUM_TEAMS] = {false};
-  for (int i = 0; i < DDNET_MAX_CLIENTS; ++i)
-    occupied[teams[i]] = true;
-  int number[DDNET_NUM_TEAMS];
-  for (int team = 0; team < DDNET_NUM_TEAMS; ++team)
-    number[team] = team < 64 ? team : DDNET_TEAM_FLOCK;
-  int next = DDNET_TEAM_FLOCK + 1;
-  for (int team = 64; team < DDNET_NUM_TEAMS; ++team) {
-    if (!occupied[team]) continue;
-    while (next < 64 && occupied[next])
-      ++next;
-    // (more teams than fit stay in team 0)
-    if (next == 64) break;
-    number[team] = next++;
-  }
-  for (int i = 0; i < DDNET_MAX_CLIENTS; ++i)
-    teams[i] = number[teams[i]];
-}
-
 // The ddrace teams of the exported clients, by their client id in the demo. A server that puts every
 // tee into a team of its own sends none, which leaves its clients with everyone in team 0.
 static void exported_teams(const ft_world *const *worlds, uint32_t world_count, int *const *client_maps, const int *client_counts,
@@ -1060,7 +1055,6 @@ static void exported_teams(const ft_world *const *worlds, uint32_t world_count, 
     }
   }
 #endif
-  legacy_team_numbers(teams);
 }
 
 static void free_client_maps(int **maps, int *counts, uint32_t world_count) {

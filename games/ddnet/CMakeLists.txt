@@ -25,7 +25,7 @@ set(FRAMETEE_DDNET_PHYSICS_DIR "${CMAKE_SOURCE_DIR}/libs/ddnet_physics" CACHE PA
 if(NOT TARGET ddnet_physics)
     # (its map loader is a submodule of its own, which a checkout made before
     # the physics was switched does not have yet)
-    if(NOT EXISTS "${FRAMETEE_DDNET_PHYSICS_DIR}/libs/ddnet_maploader/CMakeLists.txt")
+    if(NOT EXISTS "${FRAMETEE_DDNET_PHYSICS_DIR}/libs/ddnet_map_loader/CMakeLists.txt")
         message(FATAL_ERROR "ddnet_physics at ${FRAMETEE_DDNET_PHYSICS_DIR} has no map loader: "
                             "run `git submodule update --init --recursive`")
     endif()
