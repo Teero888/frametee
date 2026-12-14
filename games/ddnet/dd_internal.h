@@ -112,6 +112,7 @@ struct ft_level {
   size_t *overlay_tiles;
   size_t overlay_tile_count;
   struct dd_map_design *design;
+  struct dd_map_sounds *sounds; // its sound layers' sources (dd_map_sounds.c)
 };
 
 // --- sprites ----------------------------------------------------------------
@@ -694,6 +695,8 @@ typedef struct {
   bool render_map;
   bool entities_view;
   bool map_detail;
+  // snd_ambient_volume against snd_game_volume, in percent.
+  int map_sound_volume;
   bool render_players;
   // cl_show_others_alpha: the opacity, in percent, of what belongs to a tee in
   // another team than the one the world is seen as (see dd_team_alpha).
@@ -832,6 +835,17 @@ bool dd_world_audio(ft_game *game, const ft_world *world, ft_audio_step *out);
 void dd_audio_listen(ft_game *game, const ft_rect *visible);
 void dd_audio_spatialize(ft_game *game, int32_t world_index, const ft_audio_sound *sound, float gain[2]);
 bool dd_event_audio(ft_game *game, const ft_timeline_event *event, ft_audio_sound *out);
+uint32_t dd_audio_ambient(ft_game *game, int32_t world_index, int64_t key, ft_audio_sound *out, uint32_t capacity);
+
+// --- map sounds (dd_map_sounds.c) -------------------------------------------
+void dd_map_sounds_load(ft_game *game, ft_level *level);
+void dd_map_sounds_unload(ft_game *game, ft_level *level);
+int dd_map_sounds_count(const ft_level *level);
+// The sources heard over the step to `tick`, written to `out`
+// (dd_map_sounds_count of them at most): how many.
+int dd_map_sounds_step(const ft_level *level, int tick, ft_audio_sound *out);
+// The gains of a map source's voice; false for any other sound.
+bool dd_map_sounds_gains(ft_game *game, const ft_audio_sound *sound, float gain[2]);
 
 void dd_log(ft_game *game, ft_log_level level, const char *fmt, ...);
 
@@ -883,6 +897,8 @@ bool dd_replay_active(const ft_world *world, int player);
 // Recorded projectiles and lasers live in the recording, outside the physics
 // entity lists. Write them with the export's client IDs and shared tick clock.
 struct dd_snapshot_builder;
+// An item of a demo snapshot, or NULL when DDNet takes no more of them.
+void *dd_demo_add_item(struct dd_snapshot_builder *builder, int type, int id, int size);
 bool dd_recording_snap_entities(const ft_world *world, struct dd_snapshot_builder *builder, const int *client_ids,
                                 int client_count, int demo_tick, int *next_item_id);
 // The shared drawing of one projectile (interpolated between two positions in

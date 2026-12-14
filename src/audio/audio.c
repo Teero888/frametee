@@ -137,14 +137,31 @@ void audio_sample_destroy(ft_audio_sample handle) {
 // Linear interpolation between a sample's frames; `pos` in frames. Voices
 // interpolate across the loop seam too: holding the final frame until the
 // wrap makes an abrupt jump, especially when low pitch stretches that frame.
-static inline void sample_read(const sample_t *s, double pos, bool loop, float *left, float *right) {
+// Where a voice's loop starts again, in frames.
+static inline uint32_t voice_loop_frame(const sample_t *s, const ft_audio_sound *sound) {
+  const double frame = round(sound->loop_start * s->rate);
+  return frame > 0.0 && frame < s->frames ? (uint32_t)frame : 0u;
+}
+
+// A voice `pos` frames into its playing, as DDNet's mixer has it: the first
+// pass plays the whole sample, later ones from the loop start. -1: a voice
+// played once that has ended.
+static inline double voice_wrap(const sample_t *s, const ft_audio_sound *sound, double pos) {
+  if (pos < 0.0) return -1.0;
+  if (pos < s->frames) return pos;
+  if (sound->flags & FT_AUDIO_ONCE) return -1.0;
+  const double loop = voice_loop_frame(s, sound);
+  return loop + fmod(pos - s->frames, (double)s->frames - loop);
+}
+
+static inline void sample_read(const sample_t *s, double pos, bool loop, uint32_t loop_frame, float *left, float *right) {
   const uint32_t i = (uint32_t)pos;
   if (i >= s->frames) {
     *left = *right = 0.f;
     return;
   }
   const float t = (float)(pos - (double)i);
-  const uint32_t j = i + 1 < s->frames ? i + 1 : loop ? 0 : i;
+  const uint32_t j = i + 1 < s->frames ? i + 1 : loop ? loop_frame : i;
   if (s->channels == 1) {
     *left = *right = s->data[i] + (s->data[j] - s->data[i]) * t;
   } else {
@@ -173,6 +190,8 @@ typedef struct audio_tick {
   // interface by its level, so blocks run a little long or short.
   double pcm_end;
   double pcm_drift;
+  // The step's ambient voices, asked of the game when mixed (0: none).
+  int64_t ambient;
   bool captured;
 } audio_tick_t;
 
@@ -222,11 +241,87 @@ static const audio_tick_t *track_tick(const audio_track_t *track, int tick) {
   return t->captured ? t : NULL;
 }
 
-static const captured_sound_t *find_voice(const audio_tick_t *t, const ft_audio_sound *sound) {
-  if (!t) return NULL;
-  for (uint32_t i = 0; i < t->sound_count; ++i)
-    if (t->sounds[i].sound.voice == sound->voice && t->sounds[i].sound.sample == sound->sample) return &t->sounds[i];
+static const captured_sound_t *find_in(const captured_sound_t *sounds, uint32_t count, const ft_audio_sound *sound) {
+  for (uint32_t i = 0; i < count; ++i)
+    if (sounds[i].sound.voice == sound->voice && sounds[i].sound.sample == sound->sample) return &sounds[i];
   return NULL;
+}
+
+static const captured_sound_t *find_voice(const audio_tick_t *t, const ft_audio_sound *sound) {
+  return t ? find_in(t->sounds, t->sound_count, sound) : NULL;
+}
+
+// --- ambient voices ---------------------------------------------------------------
+
+// A tick's ambient voices, as asked of the game, for the ticks being mixed now:
+// asked again in every mix (audio_update, audio_render), so nothing is kept.
+#define AMBIENT_CACHE 8
+typedef struct ambient_entry {
+  const audio_track_t *track;
+  int world_index;
+  int64_t key;
+  captured_sound_t *sounds;
+  uint32_t count, capacity;
+  uint64_t used;
+  bool valid;
+} ambient_entry_t;
+static ambient_entry_t g_ambient[AMBIENT_CACHE];
+static uint64_t g_ambient_clock;
+static ft_audio_sound *g_ambient_asked;
+static uint32_t g_ambient_asked_cap;
+
+static void ambient_forget(void) {
+  for (int i = 0; i < AMBIENT_CACHE; ++i)
+    g_ambient[i].valid = false;
+}
+
+static const captured_sound_t *ambient_voices(const audio_listener_t *listener, const audio_tick_t *t, uint32_t *count) {
+  *count = 0;
+  if (!t || !t->ambient || !listener->ambient) return NULL;
+  const audio_track_t *track = *listener->track;
+  ambient_entry_t *e = NULL;
+  for (int i = 0; i < AMBIENT_CACHE && !e; ++i)
+    if (g_ambient[i].valid && g_ambient[i].track == track && g_ambient[i].world_index == listener->world_index &&
+        g_ambient[i].key == t->ambient)
+      e = &g_ambient[i];
+  if (!e) {
+    // (the one used longest ago: the ticks around the one mixed stay)
+    e = &g_ambient[0];
+    for (int i = 1; i < AMBIENT_CACHE && e->valid; ++i)
+      if (!g_ambient[i].valid || g_ambient[i].used < e->used) e = &g_ambient[i];
+    e->valid = false;
+    uint32_t n = listener->ambient(listener->user, listener->world_index, t->ambient, g_ambient_asked, g_ambient_asked_cap);
+    if (n > g_ambient_asked_cap) {
+      ft_audio_sound *grown = realloc(g_ambient_asked, n * sizeof(*grown));
+      if (!grown) return NULL;
+      g_ambient_asked = grown;
+      g_ambient_asked_cap = n;
+      n = listener->ambient(listener->user, listener->world_index, t->ambient, g_ambient_asked, g_ambient_asked_cap);
+      if (n > g_ambient_asked_cap) n = g_ambient_asked_cap;
+    }
+    if (n > e->capacity) {
+      captured_sound_t *grown = realloc(e->sounds, n * sizeof(*grown));
+      if (!grown) return NULL;
+      e->sounds = grown;
+      e->capacity = n;
+    }
+    e->count = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+      const ft_audio_sound *sound = &g_ambient_asked[i];
+      const sample_t *sample = sample_get(sound->sample);
+      if (!sample || !sound->voice || !(sound->flags & FT_AUDIO_CLOCKED) || !(sound->pitch > 0.f) || !(sound->volume > 0.f))
+        continue;
+      e->sounds[e->count++] =
+          (captured_sound_t){.sound = *sound, .phase = voice_wrap(sample, sound, fmax(sound->offset, 0.0) * sample->rate)};
+    }
+    e->track = track;
+    e->world_index = listener->world_index;
+    e->key = t->ambient;
+    e->valid = true;
+  }
+  e->used = ++g_ambient_clock;
+  *count = e->count;
+  return e->sounds;
 }
 
 void audio_track_capture(audio_track_t **slot, int tick, const ft_audio_step *step, double ticks_per_second) {
@@ -243,12 +338,14 @@ void audio_track_capture(audio_track_t **slot, int tick, const ft_audio_step *st
   audio_tick_t *t = &track->ticks[tick];
   // New sound for the tick (it had none, or other ones) may land in what the
   // mixer rendered already.
-  bool same = t->captured && (step ? step->sound_count : 0) == t->sound_count && !t->pcm == !(step && step->pcm_frames);
+  bool same = t->captured && (step ? step->sound_count : 0) == t->sound_count && !t->pcm == !(step && step->pcm_frames) &&
+              t->ambient == (step ? step->ambient : 0);
   for (uint32_t i = 0; same && i < t->sound_count; ++i) same = t->sounds[i].sound.sample == step->sounds[i].sample;
   if (!same && tick < track->fresh) track->fresh = tick;
   tick_clear(t);
   t->captured = true;
   if (!step) return;
+  t->ambient = step->ambient;
   const audio_tick_t *previous = track_tick(track, tick - 1);
 
   if (step->sound_count && step->sounds) {
@@ -260,16 +357,16 @@ void audio_track_capture(audio_track_t **slot, int tick, const ft_audio_step *st
       captured_sound_t *c = &t->sounds[t->sound_count++];
       c->sound = *sound;
       if (!sound->voice) {
-        c->sound.offset = fminf(fmaxf(sound->offset, 0.f), 1.f);
+        c->sound.offset = fmin(fmax(sound->offset, 0.0), 1.0);
         c->duration = (double)s->frames / s->rate / sound->pitch * ticks_per_second;
         if (c->duration + 1.0 > track->tail) track->tail = c->duration + 1.0;
       } else {
         // A voice that sounded the tick before carries on where it was.
         const captured_sound_t *before = find_voice(previous, sound);
         if (sound->flags & FT_AUDIO_CLOCKED)
-          c->phase = fmod(fmax((double)sound->offset, 0.0) * s->rate, (double)s->frames);
+          c->phase = voice_wrap(s, sound, fmax(sound->offset, 0.0) * s->rate);
         else
-          c->phase = before ? fmod(before->phase + before->sound.pitch * s->rate / ticks_per_second, (double)s->frames) : 0.0;
+          c->phase = before ? voice_wrap(s, sound, before->phase < 0.0 ? -1.0 : before->phase + before->sound.pitch * s->rate / ticks_per_second) : 0.0;
       }
     }
   }
@@ -629,7 +726,7 @@ static void mix_one_shot(const audio_listener_t *listener, const one_shot_t *o, 
     const double since = from + step * i - o->begin;
     if (since < 0.0 || since >= o->duration) continue;
     float l, r;
-    sample_read(s, since * frames_per_tick, false, &l, &r);
+    sample_read(s, since * frames_per_tick, false, 0, &l, &r);
     out[2 * i] += l * o->gain[0] * envelope[i];
     out[2 * i + 1] += r * o->gain[1] * envelope[i];
   }
@@ -909,10 +1006,18 @@ static void mix_span(const audio_listener_t *listener, double from, double to, i
     const bool holding = tick >= last_decided;
     const audio_tick_t *next_tick = holding ? NULL : track_tick(track, tick + 1);
     const audio_tick_t *before_tick = held > 0.0 ? NULL : track_tick(track, tick - 1);
+    // The tick's captured voices, then its ambient ones, each found again
+    // in the ticks around among its own kind.
+    uint32_t ambient_count = 0, ambient_next_count = 0, ambient_before_count = 0;
+    const captured_sound_t *ambient = ambient_voices(listener, t, &ambient_count);
+    const captured_sound_t *ambient_next = ambient_count && !holding ? ambient_voices(listener, next_tick, &ambient_next_count) : NULL;
+    const captured_sound_t *ambient_before =
+        ambient_count && held == 0.0 ? ambient_voices(listener, before_tick, &ambient_before_count) : NULL;
     int voices = 0;
-    if (t->sound_count > 0 && grow_voice_scratch(t->sound_count)) {
-      for (uint32_t k = 0; k < t->sound_count; ++k) {
-        const captured_sound_t *c = &t->sounds[k];
+    if (t->sound_count + ambient_count > 0 && grow_voice_scratch(t->sound_count + ambient_count)) {
+      for (uint32_t k = 0; k < t->sound_count + ambient_count; ++k) {
+        const bool is_ambient = k >= t->sound_count;
+        const captured_sound_t *c = is_ambient ? &ambient[k - t->sound_count] : &t->sounds[k];
         if (!c->sound.voice) continue;
         const sample_t *sample = sample_get(c->sound.sample);
         if (!sample) continue;
@@ -921,8 +1026,13 @@ static void mix_span(const audio_listener_t *listener, double from, double to, i
         if (v->gain[0] == 0.f && v->gain[1] == 0.f) continue; // out of hearing
         v->c = c;
         v->sample = sample;
-        v->next = holding ? c : find_voice(next_tick, &c->sound);
-        v->before = held > 0.0 ? c : find_voice(before_tick, &c->sound);
+        if (is_ambient) {
+          v->next = holding ? c : find_in(ambient_next, ambient_next_count, &c->sound);
+          v->before = held > 0.0 ? c : find_in(ambient_before, ambient_before_count, &c->sound);
+        } else {
+          v->next = holding ? c : find_voice(next_tick, &c->sound);
+          v->before = held > 0.0 ? c : find_voice(before_tick, &c->sound);
+        }
         ++voices;
       }
     }
@@ -936,9 +1046,11 @@ static void mix_span(const audio_listener_t *listener, double from, double to, i
         if (v->next) volume += (v->next->sound.volume - volume) * (float)f;
         else volume *= (float)fmin(1.0, (1.0 - f) / fade);
         if (!v->before) volume *= (float)fmin(1.0, f / fade);
-        double pos = fmod(c->phase + (held + f) / tps * v->sample->rate * c->sound.pitch, (double)v->sample->frames);
+        if (c->phase < 0.0) continue;
+        const double pos = voice_wrap(v->sample, &c->sound, c->phase + (held + f) / tps * v->sample->rate * c->sound.pitch);
+        if (pos < 0.0) continue;
         float l, r;
-        sample_read(v->sample, pos, true, &l, &r);
+        sample_read(v->sample, pos, !(c->sound.flags & FT_AUDIO_ONCE), voice_loop_frame(v->sample, &c->sound), &l, &r);
         const float w = volume / (c->sound.volume > 0.f ? c->sound.volume : 1.f) * envelope[j];
         out[2 * j] += l * v->gain[0] * w;
         out[2 * j + 1] += r * v->gain[1] * w;
@@ -1265,12 +1377,14 @@ static void mixer_update(const audio_listener_t *listeners, int listener_count, 
 }
 
 void audio_update(const audio_listener_t *listeners, int listener_count, const audio_clock_t *clock) {
+  ambient_forget();
   if (g_device_open) mixer_update(listeners, listener_count, clock, seconds_now());
 }
 
 void audio_render(const audio_listener_t *listeners, int listener_count, const audio_clock_t *clock, double from,
                   double to, float *out, uint32_t frames) {
   if (!frames) return;
+  ambient_forget();
   bool usable = listeners && listener_count > 0 && listeners[0].ticks_per_second > 0.0;
   for (int k = 0; usable && k < listener_count; ++k)
     usable = listeners[k].track != NULL;

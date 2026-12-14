@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <audio/audio.h>
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -125,6 +126,67 @@ static void slow_voices(void) {
   audio_sample_destroy(sample);
 }
 
+// Clocked voices as DDNet's map sounds play: the first pass plays the whole
+// sample, later ones from the loop start; a voice played once then stops.
+// Ambient ones, asked for by their tick's key when mixed, sound the same.
+enum { RAMP_LENGTH = 2400, RAMP_LOOP = 960 };
+static ft_audio_sample g_ramp;
+
+static ft_audio_sound ramp_voice(int tick, bool once) {
+  return (ft_audio_sound){.sample = g_ramp,
+                          .voice = 3,
+                          .flags = FT_AUDIO_CLOCKED | (once ? FT_AUDIO_ONCE : 0u),
+                          .offset = (tick - 1) / TPS,
+                          .volume = 1.f,
+                          .pitch = 1.f,
+                          .loop_start = (double)RAMP_LOOP / AUDIO_RATE};
+}
+
+static int g_ambient_asks;
+static uint32_t ramp_ambient(void *user, int world_index, int64_t key, ft_audio_sound *out, uint32_t capacity) {
+  (void)user;
+  (void)world_index;
+  ++g_ambient_asks;
+  if (capacity >= 1) out[0] = ramp_voice((int)key, false);
+  return 1;
+}
+
+static void clocked_voices(void) {
+  static float ramp[RAMP_LENGTH];
+  for (int i = 0; i < RAMP_LENGTH; ++i) ramp[i] = (float)i / RAMP_LENGTH;
+  g_ramp = audio_sample_create(ramp, RAMP_LENGTH, 1, AUDIO_RATE);
+  for (int mode = 0; mode < 3; ++mode) {
+    const bool once = mode == 1, ambient = mode == 2;
+    audio_track_t *track = NULL;
+    for (int tick = 1; tick <= 30; ++tick) {
+      const ft_audio_sound sound = ramp_voice(tick, once);
+      const ft_audio_step step = {.struct_size = sizeof(step),
+                                  .sounds = ambient ? NULL : &sound,
+                                  .sound_count = ambient ? 0 : 1,
+                                  .ambient = ambient ? tick : 0};
+      audio_track_capture(&track, tick, &step, TPS);
+    }
+    const uint32_t frames = 30 * (AUDIO_RATE / 50);
+    float *out = malloc((size_t)frames * 2 * sizeof(float));
+    audio_listener_t listener = listener_for(&track, TPS);
+    listener.ambient = ramp_ambient;
+    const audio_clock_t clock = {0};
+    g_ambient_asks = 0;
+    audio_render(&listener, 1, &clock, 0.0, 30.0, out, frames);
+    assert(ambient ? g_ambient_asks >= 30 && g_ambient_asks <= 40 : g_ambient_asks == 0);
+    float error = 0.f;
+    for (uint32_t i = 480; i < frames - 480; ++i) {
+      const uint32_t pos = i < RAMP_LENGTH ? i : RAMP_LOOP + (i - RAMP_LENGTH) % (RAMP_LENGTH - RAMP_LOOP);
+      const float expected = once && i >= RAMP_LENGTH ? 0.f : (float)pos / RAMP_LENGTH;
+      error = fmaxf(error, fabsf(out[2 * i] - expected));
+    }
+    assert(error < 1e-3f);
+    free(out);
+    audio_track_free(track);
+  }
+  audio_sample_destroy(g_ramp);
+}
+
 static void stream(void) {
   // A console's blocks at 32 kHz and 30 steps a second, a little long or short
   // in turn; each sample holds its place in the stream.
@@ -156,6 +218,7 @@ int main(void) {
   one_shots();
   voices();
   slow_voices();
+  clocked_voices();
   stream();
   printf("audio: ok\n");
   return 0;

@@ -71,6 +71,8 @@ typedef struct audio_listener {
   void (*cover)(void *user, int world_index, int first, int last);
   // The gains of a positioned sound; false when the game does not say.
   bool (*spatialize)(void *user, int world_index, const ft_audio_sound *sound, float gain[2]);
+  // The voices of a tick's ambient key (ft_game_module.audio_ambient).
+  uint32_t (*ambient)(void *user, int world_index, int64_t key, ft_audio_sound *out, uint32_t capacity);
   void *user;
 } audio_listener_t;
 

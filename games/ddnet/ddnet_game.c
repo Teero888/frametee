@@ -1426,6 +1426,7 @@ static ft_level *level_finish(ft_game *game, map_data_t *map, const char *varian
   dd_log(game, FT_LOG_INFO, "Map '%s' is played in %s.", level->name, unique_mode_name(level->config.gamemode));
 #endif
   dd_map_create(game, level);
+  if (!game->headless) dd_map_sounds_load(game, level);
   level->loaded = true;
   for (int i = 0; i < game->particle_count; ++i)
     dd_particles_reset(&game->particles[i]);
@@ -1485,6 +1486,7 @@ static void ddnet_level_destroy(ft_game *game, ft_level *level) {
   if (!level) return;
   if (game->current_level == level) game->current_level = NULL;
   dd_map_destroy(game, level);
+  dd_map_sounds_unload(game, level);
   ddnet_world_free(&level->prototype);
   ddnet_collision_free(&level->collision);
   free_map_data(&level->map);
@@ -2074,6 +2076,7 @@ static ft_game *ddnet_create(const ft_engine_api *engine) {
                                    .others_alpha = 40,
                                    .chat_team_colors = true,
                                    .map_detail = true,
+                                   .map_sound_volume = 100,
                                    .entities_view = false,
                                    .render_players = true,
                                    .render_weapons = true,
@@ -2422,6 +2425,7 @@ static const ft_game_module module = {
     .world_audio = dd_world_audio,
     .audio_spatialize = dd_audio_spatialize,
     .event_audio = dd_event_audio,
+    .audio_ambient = dd_audio_ambient,
 };
 
 FT_GAME_EXPORT const ft_game_module *ft_game_module_entry(uint32_t engine_abi_version) {
@@ -2469,6 +2473,7 @@ enum ddnet_setting {
   SET_NAMEPLATE_TEAM_COLORS,
   SET_ENTITIES_VIEW,
   SET_MAP_DETAIL,
+  SET_MAP_SOUND_VOLUME,
   SET_CURSOR_ALL,
   SET_SHOW_KEY_PRESSES,
   SET_KEY_PRESS_SIZE,
@@ -2488,6 +2493,7 @@ enum ddnet_setting {
 static const ft_setting_desc ddnet_settings[SET_COUNT] = {
     [SET_ENTITIES_VIEW] = {"entities_view", "Entities view", "Show collision and entity tiles instead of the map design", "World", FT_VALUE_BOOL, 0, 0, FT_SETTING_RENDER},
     [SET_MAP_DETAIL] = {"map_detail", "Map detail", "Render decorative detail layers", "World", FT_VALUE_BOOL, 0, 0, FT_SETTING_RENDER},
+    [SET_MAP_SOUND_VOLUME] = {"map_sound_volume", "Map sound volume", "In percent of the game's sounds", "Sound", FT_VALUE_INT, 0, 100, 0},
     // Groups are what the Preferences window makes its pages from, so each one
     // is a short list of things you would change together. The order below is
     // only how the source reads: a group is gathered by name, not by adjacency.
@@ -2645,6 +2651,9 @@ static bool ddnet_setting_get(ft_game *game, uint32_t index, ft_value *out) {
   case SET_CHAT_TEAM_COLORS:
     *out = (ft_value){.kind = FT_VALUE_BOOL, .as.b = s->chat_team_colors};
     return true;
+  case SET_MAP_SOUND_VOLUME:
+    *out = (ft_value){.kind = FT_VALUE_INT, .as.i = s->map_sound_volume};
+    return true;
   case SET_OTHERS_ALPHA:
     *out = (ft_value){.kind = FT_VALUE_INT, .as.i = s->others_alpha};
     return true;
@@ -2778,6 +2787,9 @@ static bool ddnet_setting_set(ft_game *game, uint32_t index, const ft_value *val
     return true;
   case SET_CHAT_TEAM_COLORS:
     s->chat_team_colors = value->as.b;
+    return true;
+  case SET_MAP_SOUND_VOLUME:
+    s->map_sound_volume = (int)clamp_setting(value->as.i, 0, 100);
     return true;
   case SET_OTHERS_ALPHA:
     s->others_alpha = (int)clamp_setting(value->as.i, 0, 100);

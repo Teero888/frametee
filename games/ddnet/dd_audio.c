@@ -136,13 +136,17 @@ static bool finish_heard(const ft_world *world) {
 
 bool dd_world_audio(ft_game *game, const ft_world *world, ft_audio_step *out) {
   if (!world) return false;
+  // The map's sounds depend on the tick alone: the engine asks for them by it
+  // when it mixes them (dd_audio_ambient).
+  const int tick = ddnet_engine_tick(world);
+  if (dd_map_sounds_count(world->level) > 0) out->ambient = tick;
   // The step's sounds, and those DDNet's client plays with an effect, for
   // which the physics raises no sound: hammer hits, spawns and air jumps.
   const bool finished = finish_heard(world);
   int count = world->physics_sound_event_count + finished;
   for (int i = 0; i < world->physics_particle_event_count; ++i)
     if (effect_sound(world, &world->physics_particle_events[i]) >= 0) ++count;
-  if (count == 0) return false;
+  if (count == 0) return out->ambient != 0;
 
   // The list lives with the world, which only its own thread steps.
   ft_world *mutable_world = (ft_world *)world;
@@ -153,7 +157,6 @@ bool dd_world_audio(ft_game *game, const ft_world *world, ft_audio_step *out) {
     mutable_world->audio_sound_capacity = count;
   }
   ft_audio_sound *sounds = mutable_world->audio_sounds;
-  const int tick = ddnet_engine_tick(world);
   uint32_t n = 0;
   for (int i = 0; i < world->physics_sound_event_count; ++i) {
     const dd_physics_sound_event_t *event = &world->physics_sound_events[i];
@@ -172,7 +175,15 @@ bool dd_world_audio(ft_game *game, const ft_world *world, ft_audio_step *out) {
   if (message) sounds[n++] = (ft_audio_sound){.sample = message, .volume = 1.f, .pitch = 1.f};
   out->sounds = sounds;
   out->sound_count = n;
-  return n > 0;
+  return n > 0 || out->ambient != 0;
+}
+
+uint32_t dd_audio_ambient(ft_game *game, int32_t world_index, int64_t key, ft_audio_sound *out, uint32_t capacity) {
+  (void)world_index;
+  const ft_level *level = game->current_level;
+  const uint32_t count = (uint32_t)dd_map_sounds_count(level);
+  if (count > capacity) return count;
+  return (uint32_t)dd_map_sounds_step(level, (int)key, out);
 }
 
 // DDNet's client plays a global sound message as it is, and a chat line with
@@ -212,6 +223,7 @@ void dd_audio_listen(ft_game *game, const ft_rect *visible) {
 // ear away from it hears less by how far it is to the side.
 void dd_audio_spatialize(ft_game *game, int32_t world_index, const ft_audio_sound *sound, float gain[2]) {
   (void)world_index;
+  if (dd_map_sounds_gains(game, sound, gain)) return;
   gain[0] = gain[1] = 1.f;
   if (!game->listener_set) return;
   const float dx = sound->position[0] - game->listener[0];

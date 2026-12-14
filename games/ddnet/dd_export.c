@@ -112,12 +112,12 @@ static const char *track_name(ft_game *game, int world, int local, char *fallbac
 static void demo_export_chosen(void *user, const char *path) {
   ft_game *game = user;
   if (!path) return;
-  int32_t players[64], pings[64];
+  int32_t players[DDNET_MAX_CLIENTS], pings[DDNET_MAX_CLIENTS];
   int player_count = 0;
   for (int world = 0; world < game->demo_export_world_count; ++world) {
     const dd_demo_export_world_t *selection = &game->demo_export_worlds[world];
     if (!selection->enabled) continue;
-    for (int local = 0; local < selection->track_count && player_count < 64; ++local) {
+    for (int local = 0; local < selection->track_count && player_count < DDNET_MAX_CLIENTS; ++local) {
       if (!selection->tracks[local]) continue;
       players[player_count] = game->engine->timeline_player_track((uint32_t)world, (uint32_t)local);
       pings[player_count++] = selection->pings[local];
@@ -189,14 +189,14 @@ void dd_export_window_render(ft_game *game) {
   }
   igEndChild();
 
-  igText("Selected tracks: %d / 64", selected_count);
+  igText("Selected tracks: %d / %d", selected_count, DDNET_MAX_CLIENTS);
   if (!selection_ok) snprintf(game->demo_export_error, sizeof(game->demo_export_error), "Could not read the timeline.");
   if (game->demo_export_error[0]) {
     igSameLine(0, 12.f);
     igTextColored((ImVec4){1.f, 0.35f, 0.3f, 1.f}, "%s", game->demo_export_error);
   }
 
-  const bool valid = selection_ok && selected_count > 0 && selected_count <= 64 &&
+  const bool valid = selection_ok && selected_count > 0 && selected_count <= DDNET_MAX_CLIENTS &&
                      game->demo_export_end_tick >= game->demo_export_start_tick;
   if (!valid) igBeginDisabled(true);
   if (igButton("Export...", (ImVec2){120.f, 0.f})) {

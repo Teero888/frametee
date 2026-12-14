@@ -1177,8 +1177,8 @@ bool dd_recording_snap_entities(const ft_world *world, dd_snapshot_builder *buil
     const dd_state_projectile *source = &state->projectiles[i];
     int owner;
     if (!recorded_export_owner(world, source->owner, client_ids, client_count, &owner)) continue;
-    dd_netobj_ddnet_projectile *p = demo_sb_add_item(builder, DD_NETOBJTYPE_DDNETPROJECTILE, (*next_item_id)++, sizeof(*p));
-    if (!p) { ok = false; break; }
+    dd_netobj_ddnet_projectile *p = dd_demo_add_item(builder, DD_NETOBJTYPE_DDNETPROJECTILE, (*next_item_id)++, sizeof(*p));
+    if (!p) break;
     p->m_X = (int)lroundf(source->x * 100.f);
     p->m_Y = (int)lroundf(source->y * 100.f);
     p->m_VelX = (int)lroundf(source->vel_x * 1e6f);
@@ -1198,8 +1198,8 @@ bool dd_recording_snap_entities(const ft_world *world, dd_snapshot_builder *buil
     const dd_state_laser *source = &state->lasers[i];
     int owner;
     if (!recorded_export_owner(world, source->owner, client_ids, client_count, &owner)) continue;
-    dd_netobj_ddnet_laser *l = demo_sb_add_item(builder, DD_NETOBJTYPE_DDNETLASER, (*next_item_id)++, sizeof(*l));
-    if (!l) { ok = false; break; }
+    dd_netobj_ddnet_laser *l = dd_demo_add_item(builder, DD_NETOBJTYPE_DDNETLASER, (*next_item_id)++, sizeof(*l));
+    if (!l) break;
     l->m_ToX = (int)lroundf(source->to_x);
     l->m_ToY = (int)lroundf(source->to_y);
     l->m_FromX = (int)lroundf(source->from_x);

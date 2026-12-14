@@ -100,6 +100,7 @@ set(DD_COMMON_SOURCES
     dd_profile.c
     dd_events.c
     dd_audio.c
+    dd_map_sounds.c
     dd_ghost.c
     dd_export.c
     dd_demo.c
@@ -118,6 +119,53 @@ endif()
 
 find_package(CURL REQUIRED)
 find_package(Freetype REQUIRED)
+
+# Map sounds are Ogg Opus (dd_map_sounds.c), decoded with opusfile as DDNet
+# does. Opus builds with its own CMake; ogg and opusfile are a few files each.
+include(FetchContent)
+FetchContent_Declare(dd_ogg
+    URL https://downloads.xiph.org/releases/ogg/libogg-1.3.5.tar.gz
+    URL_HASH SHA256=0eb4b4b9420a0f51db142ba3f9c64b333f826532dc0f48c6410ae51f4799b664
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR none)
+FetchContent_Declare(dd_opus
+    URL https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz
+    URL_HASH SHA256=65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    EXCLUDE_FROM_ALL)
+FetchContent_Declare(dd_opusfile
+    URL https://downloads.xiph.org/releases/opus/opusfile-0.12.tar.gz
+    URL_HASH SHA256=118d8601c12dd6a44f52423e68ca9083cc9f2bfe72da7a8c1acb22a80ae3550b
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR none)
+set(OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(dd_ogg dd_opus dd_opusfile)
+set_target_properties(opus PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/ogg/include/ogg/config_types.h
+    "#ifndef __CONFIG_TYPES_H__\n#define __CONFIG_TYPES_H__\n#include <stdint.h>\n"
+    "typedef int16_t ogg_int16_t;\ntypedef uint16_t ogg_uint16_t;\ntypedef int32_t ogg_int32_t;\n"
+    "typedef uint32_t ogg_uint32_t;\ntypedef int64_t ogg_int64_t;\ntypedef uint64_t ogg_uint64_t;\n#endif\n")
+add_library(dd_opusfile STATIC
+    ${dd_ogg_SOURCE_DIR}/src/bitwise.c
+    ${dd_ogg_SOURCE_DIR}/src/framing.c
+    ${dd_opusfile_SOURCE_DIR}/src/info.c
+    ${dd_opusfile_SOURCE_DIR}/src/internal.c
+    ${dd_opusfile_SOURCE_DIR}/src/opusfile.c
+    ${dd_opusfile_SOURCE_DIR}/src/stream.c)
+target_include_directories(dd_opusfile SYSTEM PUBLIC
+    ${CMAKE_CURRENT_BINARY_DIR}/ogg/include
+    ${dd_ogg_SOURCE_DIR}/include
+    ${dd_opusfile_SOURCE_DIR}/include)
+target_link_libraries(dd_opusfile PUBLIC opus)
+set_target_properties(dd_opusfile PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(NOT MSVC)
+    target_compile_options(dd_opusfile PRIVATE -w)
+endif()
 
 foreach(game ddnet unique)
     set(physics ${game}_physics)
@@ -152,7 +200,7 @@ foreach(game ddnet unique)
 
     target_compile_definitions(${game}_game PRIVATE CIMGUI_DEFINE_ENUMS_AND_STRUCTS)
 
-    target_link_libraries(${game}_game PRIVATE ${physics} ddnet_ghost cglm CURL::libcurl Freetype::Freetype)
+    target_link_libraries(${game}_game PRIVATE ${physics} ddnet_ghost cglm CURL::libcurl Freetype::Freetype dd_opusfile)
 
     if(NOT MSVC)
         target_compile_options(${game}_game PRIVATE -Wall -Wextra -Wno-unused-parameter)

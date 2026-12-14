@@ -166,6 +166,7 @@ int gh_world_tick(game_host_t *host, const ft_world *world);
 bool game_has_audio(const game_host_t *host);
 bool gh_world_audio(game_host_t *host, const ft_world *world, ft_audio_step *out);
 bool gh_audio_spatialize(game_host_t *host, int world_index, const ft_audio_sound *sound, float gain[2]);
+uint32_t gh_audio_ambient(game_host_t *host, int world_index, int64_t key, ft_audio_sound *out, uint32_t capacity);
 // The sound an authored timeline event makes; false when none.
 bool gh_event_audio(game_host_t *host, const ft_timeline_event *event, ft_audio_sound *out);
 int gh_world_player_count(game_host_t *host, const ft_world *world);

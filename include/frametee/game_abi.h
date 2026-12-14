@@ -57,7 +57,7 @@ extern "C" {
  * ------------------------------------------------------------------------- */
 
 /* Bumped on any breaking change to the structures or calls below. */
-#define FT_GAME_ABI_VERSION 36u
+#define FT_GAME_ABI_VERSION 37u
 
 /* Reserved for describing revisions of one ABI in diagnostics. */
 #define FT_GAME_ABI_REVISION 0u
@@ -1181,6 +1181,9 @@ enum ft_audio_sound_flags {
    * sample's length), rather than carrying on from the step before. So it is
    * where it belongs wherever the playhead lands. */
   FT_AUDIO_CLOCKED = 1u << 1,
+  /* A voice that plays its sample once rather than looping: past the end of
+   * the sample it is silent. */
+  FT_AUDIO_ONCE = 1u << 2,
 };
 
 typedef struct ft_audio_sound {
@@ -1193,7 +1196,7 @@ typedef struct ft_audio_sound {
   uint32_t flags; /* ft_audio_sound_flags */
   /* One-shots: when in the step it starts, from 0 (the start) to 1.
    * FT_AUDIO_CLOCKED voices: where in the sample, in seconds. */
-  float offset;
+  double offset;
   float volume; /* linear, 1 = as recorded */
   float pitch;  /* playback rate, 1 = as recorded */
   float position[3];
@@ -1201,6 +1204,9 @@ typedef struct ft_audio_sound {
    * distance it is heard at full volume within and the one it fades out by,
    * in world units. The engine does not read them. */
   float distance[2];
+  /* Looping voices: where in the sample, in seconds, each pass after the
+   * first starts again. */
+  double loop_start;
 } ft_audio_sound;
 
 /* The sound one step made. */
@@ -1214,6 +1220,10 @@ typedef struct ft_audio_step {
   const int16_t *pcm;
   uint32_t pcm_frames;
   uint32_t pcm_rate;
+  /* Voices that are a function of the step alone (a map's ambience): nonzero
+   * is the key the module's audio_ambient is asked with for them whenever
+   * they are mixed, so the engine keeps only the key. 0: none. */
+  int64_t ambient;
 } ft_audio_step;
 
 /* A snippet of the timeline (ft_engine_api.snippet_*). */
@@ -1943,6 +1953,10 @@ typedef struct ft_game_module {
    * that plays one, say), heard by its world from the start of the step that
    * reaches its tick. Asked again whenever the events change. Main thread. */
   bool (*event_audio)(ft_game *game, const ft_timeline_event *event, ft_audio_sound *out);
+  /* The FT_AUDIO_CLOCKED voices of a step's `ambient` key, heard from the
+   * start of that step: how many there are. Only the first `capacity` are
+   * written; a larger count asks again with room for them all. Main thread. */
+  uint32_t (*audio_ambient)(ft_game *game, int32_t world_index, int64_t key, ft_audio_sound *out, uint32_t capacity);
 } ft_game_module;
 
 /* The one symbol a module must export.

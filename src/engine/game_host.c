@@ -890,6 +890,11 @@ bool gh_audio_spatialize(game_host_t *host, int world_index, const ft_audio_soun
   return true;
 }
 
+uint32_t gh_audio_ambient(game_host_t *host, int world_index, int64_t key, ft_audio_sound *out, uint32_t capacity) {
+  REQUIRE_GAME(0);
+  return m->audio_ambient ? m->audio_ambient(host->instance, world_index, key, out, capacity) : 0;
+}
+
 // Recordings ------------------------------------------------------------------
 
 bool game_has_recordings(const game_host_t *host) { return game_has_cap(host, FT_CAP_RECORDINGS); }

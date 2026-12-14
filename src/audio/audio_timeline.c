@@ -20,6 +20,10 @@ static bool spatialize(void *user, int world_index, const ft_audio_sound *sound,
   return gh_audio_spatialize(&((gfx_handler_t *)user)->game_host, world_index, sound, gain);
 }
 
+static uint32_t ambient(void *user, int world_index, int64_t key, ft_audio_sound *out, uint32_t capacity) {
+  return gh_audio_ambient(&((gfx_handler_t *)user)->game_host, world_index, key, out, capacity);
+}
+
 static double camera_tick(void *user, double seconds) {
   gfx_handler_t *handler = user;
   return camera_game_tick(&handler->user_interface.camera_timeline, seconds, game_ticks_per_second(&handler->game_host));
@@ -74,6 +78,7 @@ int audio_timeline_listeners(gfx_handler_t *handler, audio_listener_t out[AUDIO_
         .last_tick = model_group_playhead_tick(ts, g),
         .cover = cover,
         .spatialize = spatialize,
+        .ambient = ambient,
         .user = handler,
     };
   }
