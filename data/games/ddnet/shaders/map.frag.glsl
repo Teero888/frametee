@@ -25,12 +25,17 @@ layout(binding = 0) uniform UniformBufferObject {
   // centre is: positions are taken relative to it, so a tile 100000 tiles out
   // keeps its precision.
   vec4 camera;
-  vec4 scale; // xy: tiles from the centre to the edge of the screen, z: lod bias
+  vec4 scale; // xy: tiles from the centre to the edge of the screen, z: lod bias, w: opacity of the kill border
   vec4 map;   // xy: size in tiles, z: atlas columns, w: slots per set
 }
 ubo;
 
 const int PAGE = 32;
+
+// DDNet's kill tiles around the map: from 201 tiles outside it to 300 (299 right and below).
+const uint TILE_DEATH = 2u;
+const int KILL_BORDER_START = 201;
+const int KILL_BORDER_END = 300;
 
 // The tile's corner of the sheet for a point of the tile, as DDNet's CalculateTexCoords puts it:
 // it mirrors the texture coordinates of the corners and then hands each corner the one of the
@@ -71,7 +76,9 @@ void main() {
   dy *= bias_scale;
 
   // Outside the map its edge tiles go on.
-  ivec2 tile = clamp(ivec2(ubo.camera.xy) + ivec2(cell), ivec2(0), ivec2(ubo.map.xy) - 1);
+  ivec2 size = ivec2(ubo.map.xy);
+  ivec2 position = ivec2(ubo.camera.xy) + ivec2(cell);
+  ivec2 tile = clamp(position, ivec2(0), size - 1);
   uvec4 page = bytes(texelFetch(pages, tile / PAGE, 0));
   uvec4 ids = uvec4(page.r, 0u, 0u, 0u);
   uvec4 more = uvec4(0u, 0u, page.g, 0u);
@@ -103,7 +110,16 @@ void main() {
   vec2 layer_dx;
   vec2 layer_dy;
 
-  // blend layers from back to front: game -> front -> tele -> tune -> speedup -> switch
+  bool kill_border = any(lessThan(position, ivec2(-KILL_BORDER_START))) ||
+                     any(greaterThanEqual(position, size + KILL_BORDER_START));
+  if (kill_border && all(greaterThanEqual(position, ivec2(-KILL_BORDER_END))) &&
+      all(lessThan(position, size + KILL_BORDER_END - 1))) {
+    vec4 color = textureGrad(tex_sampler1, vec3(within_tile_coord_normalized, TILE_DEATH), dx, dy);
+    color.a *= ubo.scale.w;
+    final_color = vec4(color.rgb * color.a, color.a);
+  }
+
+  // blend layers from back to front: kill border -> game -> front -> tele -> tune -> speedup -> switch
   if (game_tile_id > 0u) {
     uv = within_tile_coord_normalized;
     layer_dx = dx;
@@ -113,7 +129,9 @@ void main() {
     vec4 color = textureGrad(tex_sampler1, vec3(uv, game_tile_id), layer_dx, layer_dy);
     if ((game_flags & 4u) != 0u) color.a = 1.0; // Opaque
 
-    final_color = vec4(color.rgb * color.a, color.a);
+    vec3 blended_rgb = color.rgb * color.a + final_color.rgb * (1.0 - color.a);
+    float blended_alpha = color.a + final_color.a * (1.0 - color.a);
+    final_color = vec4(blended_rgb, blended_alpha);
   }
 
   if (front_tile_id > 0u) {

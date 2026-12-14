@@ -15,7 +15,7 @@
 // Must match data/games/ddnet/shaders/map.frag.glsl.
 typedef struct {
   float camera[4]; // the tile at the centre of the screen, and the centre within it
-  float scale[4];  // tiles from the centre to the edge of the screen, lod bias
+  float scale[4];  // tiles from the centre to the edge of the screen, lod bias, opacity of the kill border
   float map[4];    // size in tiles, atlas columns, slots per set
 } dd_map_uniforms_t;
 
@@ -275,11 +275,14 @@ void dd_map_render(ft_game *game, const ft_render_frame *frame) {
   const float cx = (left + right) * 0.5f, cy = (top + bottom) * 0.5f;
   const float tile_x = floorf(cx), tile_y = floorf(cy);
   const map_data_t *map = &level->map;
+  // It blinks over 3 seconds as in DDNet, but on the timeline's clock so a video is reproducible.
+  const double seconds = fmax(0.0, (double)frame->tick - 1.0 + frame->alpha) / GAME_TICK_SPEED;
+  const float kill_border = 0.3f + 0.35f * (1.f + (float)sin(2.0 * M_PI * seconds / 3.0));
   dd_map_uniforms_t ubo = {
       .camera = {tile_x, tile_y, cx - tile_x, cy - tile_y},
       // The editor's own setting. Tiles are sampled by this game's shader now,
       // so this is the only place left that can honour it.
-      .scale = {(right - left) * 0.5f, (bottom - top) * 0.5f, frame->state.lod_bias, 0.f},
+      .scale = {(right - left) * 0.5f, (bottom - top) * 0.5f, frame->state.lod_bias, kill_border},
       .map = {(float)map->width, (float)map->height, (float)level->entity_atlas_columns, (float)level->entity_atlas_per_set},
   };
 
