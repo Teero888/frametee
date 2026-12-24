@@ -1506,6 +1506,19 @@ static size_t ddnet_level_serialize(ft_game *game, const ft_level *level, void *
   return map->_map_file_size;
 }
 
+static ft_vec2 level_spawn(const ft_level *level) {
+  int type = 0;
+#if DD_UNIQUE
+  if (level->config.gamemode != DDNET_MODE_UNIQUE_RACE) type = 1; // (fastcap starts on the red side)
+#endif
+  for (; type < 3; ++type) {
+    if (level->collision.num_spawn_points[type] <= 0) continue;
+    const ddnet_vec2_t pos = level->collision.spawn_points[type][0];
+    return (ft_vec2){pos.x / PX_PER_TILE, pos.y / PX_PER_TILE};
+  }
+  return (ft_vec2){(float)level->map.width * 0.5f, (float)level->map.height * 0.5f};
+}
+
 static bool ddnet_level_info(ft_game *game, const ft_level *level, ft_level_info *out) {
   (void)game;
   if (!level || !level->loaded || !out) return false;
@@ -1514,7 +1527,7 @@ static bool ddnet_level_info(ft_game *game, const ft_level *level, ft_level_info
   out->width_tiles = map->width;
   out->height_tiles = map->height;
   out->bounds = (ft_rect){0.f, 0.f, (float)map->width, (float)map->height};
-  out->default_spawn = (ft_vec2){(float)map->width * 0.5f, (float)map->height * 0.5f};
+  out->default_spawn = level_spawn(level);
   return true;
 }
 

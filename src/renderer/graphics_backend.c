@@ -925,6 +925,10 @@ static void on_level_loaded(gfx_handler_t *handler) {
       // (a near plane of the game's own, when it has one)
       const float near_z = game_camera_near_z(&handler->game_host);
       if (near_z > 0.f) handler->renderer.camera3.near_z = near_z;
+    } else {
+      // A 2D view opens on the start; the middle of a level is often solid or empty.
+      handler->renderer.camera.pos[0] = info.default_spawn.x / info.bounds.w;
+      handler->renderer.camera.pos[1] = info.default_spawn.y / info.bounds.h;
     }
     snprintf(handler->user_interface.loaded_level_name, sizeof(handler->user_interface.loaded_level_name), "%s", info.name ? info.name : "level");
   } else {
