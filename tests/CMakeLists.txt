@@ -164,6 +164,41 @@ if(TARGET sm64_game)
     endforeach()
 endif()
 
+if(TARGET smb_game AND UNIX)
+    # The module as it is built, without the editor.
+    add_executable(smb_module_test smb_module.c)
+    target_include_directories(smb_module_test PRIVATE ../include ../games/smb/include)
+    set_target_properties(smb_module_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+    target_link_libraries(smb_module_test PRIVATE smb_physics ${CMAKE_DL_LIBS} m)
+    target_compile_options(smb_module_test PRIVATE -UNDEBUG -Wall -Wextra)
+    if(ENABLE_SANITIZERS)
+        target_compile_options(smb_module_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(smb_module_test PRIVATE -fsanitize=address,undefined)
+    endif()
+    add_test(NAME smb_module COMMAND smb_module_test $<TARGET_FILE:smb_game>)
+
+    # The game headless with a plugin that steps its worlds.
+    add_library(smb_simulation_probe MODULE smb_simulation.c)
+    target_include_directories(smb_simulation_probe PRIVATE ../src/plugins ../include ../libs/cglm/include ../games/smb/include)
+    target_link_libraries(smb_simulation_probe PRIVATE smb_physics)
+    set_target_properties(smb_simulation_probe PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/smb_simulation_probe"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/smb_simulation_probe"
+        BUILD_RPATH_USE_ORIGIN ON)
+    file(WRITE "${CMAKE_BINARY_DIR}/plugins/smb_simulation_probe/plugin.toml"
+         "name = \"Super Mario Bros. simulation test\"\ndescription = \"Headless test of the Super Mario Bros. game's simulation\"\ngame = \"smb\"\n")
+
+    # The user's ROM.
+    set(FRAMETEE_SMB_TEST_ROM "" CACHE FILEPATH "Super Mario Bros. ROM for the module's tests")
+    if(FRAMETEE_SMB_TEST_ROM)
+        add_test(NAME smb_module_game COMMAND smb_module_test $<TARGET_FILE:smb_game> "${FRAMETEE_SMB_TEST_ROM}")
+        add_test(NAME smb_plugin_simulation COMMAND frametee --headless --game smb
+            --level "${FRAMETEE_SMB_TEST_ROM}" --plugin smb_simulation_probe)
+        set_tests_properties(smb_plugin_simulation PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+            ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config")
+    endif()
+endif()
+
 if(TARGET ddnet_game)
     find_package(ZLIB REQUIRED)
     add_executable(ddnet_map_test ddnet_map.c

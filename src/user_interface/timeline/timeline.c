@@ -101,6 +101,10 @@ void render_timeline(ui_handler_t *ui) {
   }
   ui->timeline_window_visible = igBegin("Timeline", NULL, ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar);
   ui->timeline_window_focused = ui->timeline_window_visible && igIsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+  // Its buttons do not keep the game's keys from a recording.
+  if (ts->recording && ui->timeline_window_focused && engine_input_cursor_field() < 0 && !igIsAnyItemActive() &&
+      !igIsPopupOpen_Str("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+    ui->focus_viewport = true;
   if (ui->timeline_window_visible) {
     igPopStyleVar(1);
     ImDrawList *draw_list = igGetWindowDrawList();

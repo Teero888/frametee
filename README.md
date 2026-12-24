@@ -2,7 +2,7 @@
 
 FrameTee is a game-agnostic **Tool-Assisted Speedrun (TAS) editor and simulation engine** for games whose physics can be reproduced outside the original game.
 The core engine is written in **C99** using **Dear ImGui** and **Vulkan**. Game-specific physics, inputs, rendering, level loading and exporting are provided through separate game modules.
-Currently supported games are [Teeworlds](https://teeworlds.com/) / [DDNet](https://ddnet.org/) and [TrackMania United Forever](https://store.steampowered.com/app/7200/TrackMania_United/). Super Mario 64 support is currently in development.
+Currently supported games are [Teeworlds](https://teeworlds.com/) / [DDNet](https://ddnet.org/), [TrackMania United Forever](https://store.steampowered.com/app/7200/TrackMania_United/) and the original Super Mario Bros. (NES). Super Mario 64 support is currently in development.
 
 > FrameTee is a **Work In Progress**. Expect bugs, crashes and breaking changes. Physics integrations, APIs and project file formats are subject to change. macOS is currently not supported.
 
@@ -29,6 +29,13 @@ The TrackMania module uses [`tmuf_physics`](https://github.com/Teero888/tmuf_phy
 FrameTee can load TrackMania Forever challenges, simulate them and render them in the 3D editor from the game's own files.
 Replays open as levels (their map, car, seed and laps) or import as recordings to continue from, and runs export as `.Replay.Gbx` files the game validates. Skins and replay names are looked for in the game's data and in a player's TrackMania documents.
 TrackMania's proprietary assets are not distributed with FrameTee and must come from an existing TrackMania United Forever installation. See [installation guide](https://github.com/Teero888/frametee/blob/master/data/games/tmuf/README.txt).
+
+### Super Mario Bros.
+
+The Super Mario Bros. module uses [`smb_physics`](https://github.com/Teero888/smb_physics), the NTSC game as a C library, exact with the Mesen emulator frame by frame: memory, picture and sound, lag frames and glitch worlds included.
+A tick is one frame of the console. A run starts at power-on, or in any world and level with a starting state.
+Movies of FCEUX (`.fm2`, `.fm3`, `.fcm`), BizHawk (`.bk2`, `.tasproj`, `.bkm`) and Famtasia (`.fmv`) import as recordings to continue from, and runs from power-on export as `.fm2` and `.bk2`. FCEUX misses a rare lag frame that the console has; a run that meets one plays back in BizHawk only.
+The ROM is not distributed with FrameTee: open your own "Super Mario Bros. (World)" or "(Japan, USA)" `.nes` file, or put it into `data/games/smb`.
 
 ## Timeline
 
@@ -112,7 +119,7 @@ Installed game modules can be listed with:
 ./frametee --list-games
 ```
 
-A recording (a DDNet demo, a TrackMania replay) can be imported on start; it opens a project on its level:
+A recording (a DDNet demo, a TrackMania replay, a NES movie) can be imported on start; it opens a project on its level:
 
 ```bash
 ./frametee --game tmuf --demo "path/to/run.Replay.Gbx"

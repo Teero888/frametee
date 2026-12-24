@@ -1065,6 +1065,7 @@ void interaction_toggle_recording(timeline_state_t *ts) {
       ts->recording = false;
       return;
     }
+    if (engine_input_cursor_field() < 0) ts->ui->focus_viewport = true; // where the game's keys go
   } else {
     // STOP RECORDING
     end_takes_with_held_keys(ts);

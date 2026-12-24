@@ -19,6 +19,7 @@ build-pgo
 perfwork
 discord*
 plugins/u*
+*.nes
 
 # Rust example game module build output
 games/*/target/

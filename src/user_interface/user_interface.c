@@ -2495,13 +2495,15 @@ static void draw_character_inspector(ui_handler_t *ui, ImVec2 start) {
   igPopFont();
 }
 
-static void begin_viewport_window(const ui_handler_t *ui) {
+static void begin_viewport_window(ui_handler_t *ui) {
   igPushStyleVar_Vec2(ImGuiStyleVar_WindowPadding, (ImVec2){0, 0});
   // With zero padding, a window border clips the outer image pixels. The
   // viewport fills the content rectangle and must never acquire scroll offsets.
   igPushStyleVar_Float(ImGuiStyleVar_WindowBorderSize, 0.f);
   igPushStyleVar_Float(ImGuiStyleVar_FrameBorderSize, 0.f);
   igSetNextWindowScroll((ImVec2){0, 0});
+  if (ui->focus_viewport) igSetNextWindowFocus();
+  ui->focus_viewport = false;
   if (!ui->show_ui) {
     // With the interface down (Tab) the viewport is all there is: a window of
     // its own over the whole OS window, without the menu bar or the docks

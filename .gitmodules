@@ -25,3 +25,6 @@
 [submodule "libs/tmuf_physics"]
 	path = libs/tmuf_physics
 	url = https://github.com/Teero888/tmuf_physics.git
+[submodule "libs/smb_physics"]
+	path = libs/smb_physics
+	url = https://github.com/Teero888/smb_physics.git

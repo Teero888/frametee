@@ -637,9 +637,9 @@ foreach(ASSET ${GAME_ASSET_SOURCES})
     if(ASSET MATCHES "/shaders/.*\\.(glsl|spv)$")
         continue()
     endif()
-    # The SM64 ROM is always supplied beside the executable by the player.
-    # Do not copy an arbitrary local ROM into build or release data.
-    if(ASSET MATCHES "/games/sm64/.*\\.(n64|N64|z64|Z64|v64|V64)$")
+    # The SM64 and SMB ROMs are always supplied beside the executable by the
+    # player. Do not copy an arbitrary local ROM into build or release data.
+    if(ASSET MATCHES "/games/sm64/.*\\.(n64|N64|z64|Z64|v64|V64)$" OR ASSET MATCHES "/games/smb/.*\\.(nes|NES|Nes)$")
         continue()
     endif()
     file(RELATIVE_PATH ASSET_REL "${CMAKE_SOURCE_DIR}/data" "${ASSET}")
@@ -848,6 +848,21 @@ if(TARGET tmuf_game)
         "${CMAKE_SOURCE_DIR}/data/games/tmuf/thumbnail.png"
         DESTINATION "data/games/tmuf"
         COMPONENT Runtime
+    )
+endif()
+
+if(TARGET smb_game)
+    install(TARGETS smb_game
+        RUNTIME DESTINATION "games" COMPONENT Runtime
+        LIBRARY DESTINATION "games" COMPONENT Runtime
+    )
+    # Never a ROM that lies there.
+    install(DIRECTORY "${CMAKE_BINARY_DIR}/data/games/smb/"
+        DESTINATION "data/games/smb"
+        COMPONENT Runtime
+        FILES_MATCHING
+        PATTERN "*.spv"
+        PATTERN "thumbnail.png"
     )
 endif()
 
